@@ -1,7 +1,6 @@
 import { topWin, escapeHtml } from './utils.js';
 import { setFastInterval } from './bg-ticker.js';
 import { tenNguoiNop, traCuuHoSo, extractApplicant, phuongXaHoSo, parseAspNetDate } from './lookup-module.js';
-import { phanLoaiHan, khoangThoiGian, hanTraMs, mocDaToi } from './han-tra.js';
 import { htmlSangChu, chiaTheoDo, catToiLenh } from './van-ban.js';
 
 // Thông báo hồ sơ mới về Telegram.
@@ -17,8 +16,6 @@ const K_SEEN = 'mplis_tg_seen';
 const K_BASE = 'mplis_tg_baseline';
 const K_SEC = 'mplis_tg_interval';
 const K_ALERT_ERR = 'mplis_tg_alert_error'; // gửi cảnh báo "Auto dừng vì lỗi" lên Telegram (mặc định bật)
-const K_NHAC_ON = 'mplis_tg_nhac_tre'; // nhắc hồ sơ sắp trễ hạn (mặc định bật)
-const K_NHAC = 'mplis_tg_nhac_da_gui'; // các "mã|hạn" đã nhắc, để không nhắc lại
 const K_ZL_TOKEN = 'mplis_zl_token'; // Zalo Bot: token (nằm trong đường dẫn API) và chat id nhận tin
 const K_ZL_CHAT = 'mplis_zl_chat';
 const ZL_TOI_DA = 1900; // Zalo cho tối đa 2000 ký tự mỗi tin, chừa chỗ an toàn
@@ -157,26 +154,16 @@ function guiZalo(text) {
     return chiaTheoDo(text, ZL_TOI_DA).reduce((p, t) => p.then(() => zaloGoi('sendMessage', { chat_id: chat, text: t })), Promise.resolve());
 }
 // Cài đặt riêng từng kênh (tg = Telegram, zl = Zalo): bật/tắt kênh và loại tin nó nhận.
-// Loại tin: moi = hồ sơ mới, tre = sắp trễ hạn, loi = auto dừng vì lỗi, lenh = nghe và trả lời lệnh (/tong, /tre...).
-// Mặc định lấy theo các cài đặt cũ (mplis_kenh, báo lỗi, nhắc trễ) để ai đã cấu hình không bị đổi hành vi.
+// Loại tin: moi = hồ sơ mới, loi = auto dừng vì lỗi, lenh = nghe và trả lời lệnh (/tong, /chitiet...).
+// Mặc định lấy theo các cài đặt cũ (mplis_kenh, báo lỗi) để ai đã cấu hình không bị đổi hành vi.
 const K_KENH = 'mplis_kenh';
-const LOAI_TIN = [['moi', 'Hồ sơ mới'], ['tre', 'Sắp trễ hạn'], ['loi', 'Auto dừng vì lỗi'], ['lenh', 'Trả lời lệnh (/tong, /tre…)']];
+const LOAI_TIN = [['moi', 'Hồ sơ mới'], ['loi', 'Auto dừng vì lỗi'], ['lenh', 'Trả lời lệnh (/tong, /chitiet…)']];
 const macDinhKenh = (k, l) => {
     if (l === 'on') { const v = ls.get(K_KENH, 'ca'); return v === 'tg' || v === 'zl' ? v === k : true; }
-    if (l === 'tre') return ls.get(K_NHAC_ON, 'true') !== 'false';
     if (l === 'loi') return ls.get(K_ALERT_ERR, 'true') !== 'false';
     return true;
 };
 const kenhBat = (k, l) => { const v = ls.get('mplis_ch_' + k + '_' + l); return v === '' ? macDinhKenh(k, l) : v === 'true'; };
-// Báo trễ trước bao nhiêu giờ của từng kênh (mặc định 2 giờ), tối thiểu 15 phút, tối đa 72 giờ.
-const gioiHanGio = (v, macDinh) => Math.min(720, Math.max(1 / 12, parseFloat(String(v).replace(',', '.')) || macDinh));
-// Khung báo trễ lưu theo GIỜ; đơn vị hiển thị (phút/giờ/ngày) lưu riêng, chỉ để nhập cho tiện. Giới hạn 5 phút đến 30 ngày.
-const DON_VI = { phut: 1 / 60, gio: 1, ngay: 24 };
-const donViBaoTre = (k) => (ls.get('mplis_ch_' + k + '_dv') in DON_VI ? ls.get('mplis_ch_' + k + '_dv') : 'gio');
-const gioBaoTre = (k) => gioiHanGio(ls.get('mplis_ch_' + k + '_gio'), 2);
-// Số lần nhắc mỗi hồ sơ (mặc định 1, tối đa 10). N lần thì chia đều từ mốc "báo trước" tới hạn trả:
-// vd 2 giờ x 3 lần = nhắc khi còn 2 giờ, 1 giờ 20 phút, 40 phút.
-const soLanNhac = (k) => Math.min(10, Math.max(1, parseInt(ls.get('mplis_ch_' + k + '_lan'), 10) || 1));
 const dungTg = () => kenhBat('tg', 'on');
 const dungZl = () => kenhBat('zl', 'on');
 const coTg = () => !!(ls.get(K_TOKEN).trim() && ls.get(K_CHAT).trim());
@@ -185,7 +172,7 @@ const telegramSan = (loai) => dungTg() && coTg() && (!loai || kenhBat('tg', loai
 const zaloSan = (loai) => dungZl() && coZl() && (!loai || kenhBat('zl', loai));
 // Gửi tin (đã soạn dạng HTML Telegram) tới mọi kênh đã nhập. Trả về [[tên kênh, lỗi hoặc '']];
 // chỉ ném lỗi khi MỌI kênh đều hỏng, để nơi gọi không đánh dấu "đã gửi" khi chưa ai nhận được.
-// loai (moi/tre/loi) chỉ gửi tới kênh nhận loại tin đó; không truyền loai (Gửi thử) thì gửi mọi kênh đang bật.
+// loai (moi/loi) chỉ gửi tới kênh nhận loại tin đó; không truyền loai (Gửi thử) thì gửi mọi kênh đang bật.
 async function guiTatCa(html, loai, chiKenh) {
     const kenh = [];
     if (telegramSan(loai) && (!chiKenh || chiKenh === 'tg')) kenh.push(['Telegram', sendTelegram(html)]);
@@ -236,53 +223,6 @@ function buildMessage(fresh) {
     return msg;
 }
 
-// Một dòng hồ sơ trễ/sắp trễ: mã, người nộp, còn/trễ bao lâu, rồi loại hồ sơ + hẹn trả.
-function dongTre(x, now) {
-    const nn = docNguoiNop(x.r);
-    return '  ▸ <b>' + escapeHtml(String(x.r.soBienNhan || '').toUpperCase()) + '</b>' + (nn ? ' · ' + escapeHtml(nn) : '') +
-        ' · ' + (x.t < now ? '🔴 trễ ' : '⏳ còn ') + khoangThoiGian(x.t - now) + dongPhu(x.r);
-}
-// Mỗi kênh có mốc "báo trước N giờ" riêng: hồ sơ hẹn trả trong N giờ tới mà kênh đó chưa được nhắc thì gửi 1 tin gộp
-// cho riêng kênh. "Đã nhắc" ghi theo từng kênh và chỉ ghi SAU khi gửi được; gửi lỗi thì lần kiểm tra sau thử lại.
-async function nhacSapTre() {
-    if (!st.working) return;
-    const now = Date.now();
-    let daNhac; try { daNhac = new Set(JSON.parse(ls.get(K_NHAC, '[]'))); } catch (e) { daNhac = new Set(); }
-    let loi = null;
-    for (const k of ['tg', 'zl']) {
-        if (!(k === 'tg' ? telegramSan('tre') : zaloSan('tre'))) continue;
-        const phut = Math.round(gioBaoTre(k) * 60);
-        const n = soLanNhac(k);
-        const khoa = (x, i) => k + '|' + x.r.soBienNhan + '|' + x.t + '|' + i;
-        // Mốc đã tới = mốc có số thời gian còn lại >= thời gian còn lại thực tế. Chưa nhắc mốc nào đã tới thì nhắc 1 lần
-        // và đánh dấu hết các mốc đã tới (hồ sơ vào muộn không bị nhắc dồn nhiều lần).
-        const daToi = (x) => mocDaToi(x.t - now, phut, n);
-        const moi = phanLoaiHan(st.working, now, phut).sap.filter((x) => daToi(x).some((i) => !daNhac.has(khoa(x, i))));
-        if (!moi.length) continue;
-        try {
-            await guiTatCa('⏰ <b>HỒ SƠ SẮP ĐẾN HẠN TRẢ</b> (còn dưới ' + khoangThoiGian(phut * 60000) + ')' + '\n' + KE + '\n' + moi.map((x) => dongTre(x, now)).join('\n'), 'tre', k);
-            moi.forEach((x) => daToi(x).forEach((i) => daNhac.add(khoa(x, i))));
-        } catch (e) { loi = e; }
-    }
-    // Giữ khoá của hồ sơ còn trong danh sách chờ (cắt theo số lượng có thể xoá nhầm khoá hồ sơ còn sống rồi nhắc lặp).
-    const con = new Set(st.working.map((r) => r.soBienNhan + '|' + hanTraMs(r)));
-    ls.set(K_NHAC, JSON.stringify(Array.from(daNhac).filter((x) => { const p = x.split('|'); return con.has(p[1] + '|' + p[2]); }).slice(-3000)));
-    if (loi) throw loi;
-}
-// /tre [giờ]: hồ sơ đã trễ + hồ sơ sắp trễ trong số giờ cho trước (mặc định 1 giờ).
-function tomTatTre(doi) {
-    if (!st.working) return 'Chưa có dữ liệu hồ sơ. Thử lại sau ít giây.';
-    const gio = gioiHanGio(doi, 1);
-    const now = Date.now();
-    const { tre, sap } = phanLoaiHan(st.working, now, Math.round(gio * 60));
-    const tenGio = gio + ' giờ';
-    if (!tre.length && !sap.length) return '✅ <b>Không có hồ sơ trễ hoặc sắp trễ trong ' + tenGio + ' tới.</b>';
-    let msg = '';
-    if (tre.length) msg += '🔴 <b>ĐÃ TRỄ HẠN: ' + tre.length + ' bộ</b>\n' + KE + '\n' + tre.map((x) => dongTre(x, now)).join('\n');
-    if (sap.length) msg += (msg ? '\n\n' : '') + '🟠 <b>SẮP TRỄ trong ' + tenGio + ': ' + sap.length + ' bộ</b>\n' + KE + '\n' + sap.map((x) => dongTre(x, now)).join('\n');
-    return msg;
-}
-
 async function tick(manual) {
     if (st.busy) return;
     if (!manual && !isOn()) return;
@@ -326,7 +266,6 @@ async function tick(manual) {
         } else {
             st.msg = fresh.length ? fresh.length + ' thông báo mới (chưa gửi vì đang tắt).' : 'Không có hồ sơ mới.';
         }
-        if (isOn()) await nhacSapTre();
     } catch (e) {
         st.msg = '❌ ' + e.message + ' (sẽ thử lại, không bỏ sót).';
     } finally {
@@ -485,7 +424,6 @@ const HUONG_DAN = '🤖 <b>BOT MPLIS — CÁCH HỎI</b>\n' + KE + '\n' +
     '📊 <b>/tong</b> — tổng số bộ đang chờ, mỗi người chuyển bao nhiêu\n' +
     '📋 <b>/chitiet</b> — như trên, kèm từng hồ sơ (mã, người nộp, giờ chuyển)\n' +
     '👤 <b>/ai thoi</b> — hồ sơ của người có tên chứa "thoi" (gõ không dấu cũng được)\n' +
-    '⏰ <b>/tre</b> — hồ sơ đã trễ + sắp trễ trong 1 giờ (<b>/tre 3</b> = trong 3 giờ). Bot cũng tự nhắc khi hồ sơ sắp đến hạn trả\n' +
     '🔎 <b>/tracuu 0402</b> — hồ sơ đi tới đâu, ai đang giữ, hẹn trả khi nào\n' +
     '      Gõ thẳng đuôi mã (VD: <b>0402</b> hoặc <b>9-0402</b>) cũng được\n' +
     '🔄 <b>/f5</b> — tải lại trang MPLIS trên máy (khi trang treo hoặc hết phiên)\n' +
@@ -567,7 +505,6 @@ async function datMenuBot() {
             { command: 'tong', description: 'Tổng hồ sơ đang chờ, ai chuyển bao nhiêu' },
             { command: 'chitiet', description: 'Chi tiết từng hồ sơ' },
             { command: 'ai', description: 'Xem hồ sơ của 1 người: /ai thoi' },
-            { command: 'tre', description: 'Hồ sơ đã trễ và sắp trễ hạn' },
             { command: 'tracuu', description: 'Hồ sơ đi tới đâu: /tracuu 0402' },
             { command: 'f5', description: 'Tải lại trang MPLIS trên máy' },
             { command: 'help', description: 'Hướng dẫn' }
@@ -594,7 +531,6 @@ async function traLoi(text) {
         return '🔄 Đang tải lại trang (F5)...';
     }
 
-    if (/^(tre|trehan|han)$/.test(lenh)) { await lamMoiDuLieu(); return tomTatTre(doi); }
     if (/^(tracuu|tc|tim|hoso)$/.test(lenh)) return traCuuBot(doi);
     if (/\d{3,}/.test(t) && !/^\/(tong|chitiet|ai)\b/i.test(t)) return traCuuBot(t.replace(/^\/\S+\s*/, ''));
     if (/^(ai|nguoi)$/.test(lenh)) { if (!doi) return 'Gõ kèm tên, VD: <b>/ai thoi</b>'; await lamMoiDuLieu(); return tomTatNguoi(doi); }
@@ -651,7 +587,7 @@ async function pollZalo() {
             let tra;
             try { tra = await traLoi(m.text); } catch (e) { tra = '❌ Lỗi: ' + escapeHtml(e.message); }
             // Zalo không có menu lệnh như Telegram (setMyCommands), nên nhắc cách hỏi ở cuối mỗi tin trả lời.
-            await guiZalo(htmlSangChu(tra) + (/^\/?(start|help|hd|huongdan|trogiup)\b/i.test(String(m.text).trim()) ? '' : '\n' + KE + '\n💡 Gõ: /tong · /chitiet · /tre · /ai <tên> · /tracuu 0402 · /f5 · /help'));
+            await guiZalo(htmlSangChu(tra) + (/^\/?(start|help|hd|huongdan|trogiup)\b/i.test(String(m.text).trim()) ? '' : '\n' + KE + '\n💡 Gõ: /tong · /chitiet · /ai <tên> · /tracuu 0402 · /f5 · /help'));
             if (canTaiLai) { canTaiLai = false; setTimeout(() => { try { topWin.location.reload(); } catch (e) { location.reload(); } }, 800); return; }
         }
     } catch (e) {
@@ -694,7 +630,6 @@ function khoiKenh(k, ten, oNhap) {
         '<div class="mplis-bypass-row" style="padding:0 0 6px;"><div class="mplis-bypass-row-label"><strong>' + ten + '</strong></div>' +
         '<label class="mplis-toggle-sw"><input type="checkbox" id="ch-' + k + '-on" ' + (kenhBat(k, 'on') ? 'checked' : '') + '><span class="mplis-toggle-track"></span></label></div>' +
         oNhap +
-        '<div style="display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--mplis-text-dim); margin:4px 0;">Báo trễ trước <input type="number" id="ch-' + k + '-gio" min="1" step="any" value="' + Math.round(gioBaoTre(k) / DON_VI[donViBaoTre(k)] * 100) / 100 + '" style="width:60px; padding:4px; text-align:center;"> <select id="ch-' + k + '-dv" style="padding:4px;">' + [['phut', 'phút'], ['gio', 'giờ'], ['ngay', 'ngày']].map(([v, t]) => '<option value="' + v + '"' + (donViBaoTre(k) === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>, nhắc <input type="number" id="ch-' + k + '-lan" min="1" max="10" step="1" value="' + soLanNhac(k) + '" style="width:48px; padding:4px; text-align:center;"> lần</div>' +
         '<div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; margin-top:2px;">' + LOAI_TIN.map(([l, nhan]) => tick(l, nhan)).join('') + '</div></div>';
 }
 export const NotifyModule = {
@@ -750,19 +685,6 @@ export const NotifyModule = {
                 render();
             };
         }));
-        ['tg', 'zl'].forEach((k) => {
-            el('ch-' + k + '-lan').oninput = (e) => {
-                const v = parseInt(e.target.value, 10);
-                if (v >= 1) ls.set('mplis_ch_' + k + '_lan', String(Math.min(10, v)));
-            };
-            const luuKhung = () => {
-                const v = parseFloat(String(el('ch-' + k + '-gio').value).replace(',', '.'));
-                ls.set('mplis_ch_' + k + '_dv', el('ch-' + k + '-dv').value);
-                if (v > 0) ls.set('mplis_ch_' + k + '_gio', String(gioiHanGio(v * DON_VI[el('ch-' + k + '-dv').value], 2)));
-            };
-            el('ch-' + k + '-gio').oninput = luuKhung;
-            el('ch-' + k + '-dv').onchange = luuKhung;
-        });
         const card = el('tg-cfg-card');
         el('tg-cfg-toggle').onclick = () => {
             const o = card.classList.toggle('open');
@@ -795,7 +717,7 @@ export const NotifyModule = {
             render();
         };
         el('tg-reset').onclick = () => {
-            ls.set(K_SEEN, '[]'); ls.set(K_BASE, 'false'); ls.set(K_NHAC, '[]');
+            ls.set(K_SEEN, '[]'); ls.set(K_BASE, 'false');
             st.msg = 'Đã xoá lịch sử. Lần kiểm tra tới ghi lại mốc, không gửi tin cũ.';
             render();
         };

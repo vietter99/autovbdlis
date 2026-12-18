@@ -2,7 +2,7 @@
 // @name         MPLIS Auto Tool
 // @namespace    http://tampermonkey.net/
 // @version      8.0
-// @description  Tự động hoá xử lý hồ sơ trên MPLIS/VBDLIS: chạy quy trình QT0-QT5, nhắc hồ sơ trễ hạn, xuất dữ liệu sang Google Sheet và tự điền sẵn màn hình Cập nhật pháp lý.
+// @description  Tự động hoá xử lý hồ sơ trên MPLIS/VBDLIS: chạy quy trình QT0-QT5, xuất dữ liệu sang Google Sheet và tự điền sẵn màn hình Cập nhật pháp lý.
 // @author       Việt
 // @match        *://*.mplis.gov.vn/*
 // @match        *://dla.mplis.gov.vn/*

@@ -1,15 +1,8 @@
 import { fallbackCopyTextToClipboard } from './utils.js';
 
     const AlertModule = (function () {
-        let savedDetected = [];
-        try { savedDetected = JSON.parse(sessionStorage.getItem('mplis_detected_dossiers')) || []; } catch (e) { }
-
         const state = {
-            alertThresholdMinutes: 1440, // mặc định 1 ngày (1440 phút)
-            detectedDossiers: savedDetected,
-            allDossiers: [],
-            currentTab: 'all',
-            searchQuery: ''
+            allDossiers: []
         };
 
         function writeLog(msg) {
@@ -60,34 +53,12 @@ import { fallbackCopyTextToClipboard } from './utils.js';
             }).catch(err => writeLog("⚠️ Lỗi copy: " + err));
         }
 
-        function parseDateVn(dateStr) {
-            if (!dateStr) return null;
-            const parts = dateStr.split(/[\:\/ ]+/);
-            if (parts.length >= 5) {
-                const day = parseInt(parts[0], 10);
-                const month = parseInt(parts[1], 10) - 1;
-                const year = parseInt(parts[2], 10);
-                const hours = parseInt(parts[3], 10);
-                const minutes = parseInt(parts[4], 10);
-                return new Date(year, month, day, hours, minutes);
-            }
-            return null;
-        }
-
         function applyFilters() {
             let visibleCount = 0;
             state.allDossiers.forEach(dos => {
                 let isMatch = true;
 
-                if (state.currentTab !== 'iso' && dos.isKetIso) isMatch = false;
-                if (isMatch && state.currentTab === 'iso' && !dos.isKetIso) isMatch = false;
-                if (isMatch && state.currentTab === 'luutru' && !dos.buocXl.includes('Lưu trữ hồ sơ')) isMatch = false;
-
-                if (isMatch && state.searchQuery) {
-                    const queryMatch = dos.maHoSo.toLowerCase().includes(state.searchQuery) ||
-                        dos.nguoiNop.toLowerCase().includes(state.searchQuery);
-                    if (!queryMatch) isMatch = false;
-                }
+                if (!dos.isKetIso) isMatch = false;
 
                 dos.element.style.display = isMatch ? '' : 'none';
                 if (isMatch) visibleCount++;
@@ -119,17 +90,11 @@ import { fallbackCopyTextToClipboard } from './utils.js';
         function doScan() {
             const trs = document.querySelectorAll('tr[role="row"]');
             state.allDossiers = [];
-            let countWarning = 0;
-            const now = new Date();
-            state.alertThresholdMinutes = parseFloat(document.getElementById('cfg-alert-minutes').value) || 1440;
-            const msPerMinute = 60 * 1000;
 
             trs.forEach(tr => {
                 if (tr.querySelector('th')) return;
 
                 const isKetIso = tr.textContent.toLowerCase().includes('kết iso');
-                const playPauseIcon = tr.querySelector('.st-column i');
-                const isPaused = playPauseIcon && playPauseIcon.classList.contains('fa-pause');
 
                 const col1 = tr.querySelector('.col-md-3:nth-child(1)');
                 const maHoSoEl = col1 ? col1.querySelector('b') : null;
@@ -197,60 +162,13 @@ import { fallbackCopyTextToClipboard } from './utils.js';
                 }
 
                 if (maHoSoFull) {
-                    const dossier = { maHoSo: maHoSoFull, maHoSoRutGon, loaiHoSo, diaChi, tiepNhanStr, henTraStr, buocXl, nguoiNop, isPaused, isKetIso, element: tr };
+                    const dossier = { maHoSo: maHoSoFull, maHoSoRutGon, loaiHoSo, diaChi, tiepNhanStr, henTraStr, buocXl, nguoiNop, isKetIso, element: tr };
                     state.allDossiers.push(dossier);
 
-                    tr.style.backgroundColor = '';
-                    tr.style.borderLeft = '';
-
-                    // Chỉ báo trễ hạn khi buocXl có chữ "Lưu trữ hồ sơ" (của tôi).
-                    const isCuaToi = buocXl.includes('Lưu trữ hồ sơ');
-
-                    if (isPaused) {
-                        tr.style.backgroundColor = '#f1f5f9';
-                        tr.style.borderLeft = '4px solid #94a3b8';
-                    } else if (henTraStr && !isKetIso && isCuaToi) {
-                        const henTra = parseDateVn(henTraStr);
-                        if (henTra) {
-                            const diffMs = henTra - now;
-                            const diffMinutes = diffMs / msPerMinute;
-
-                            if (diffMinutes <= state.alertThresholdMinutes) {
-                                countWarning++;
-                                tr.style.backgroundColor = diffMinutes < 0 ? '#fee2e2' : '#fef3c7';
-                                tr.style.borderLeft = diffMinutes < 0 ? '4px solid #ef4444' : '4px solid #f59e0b';
-                                const status = diffMinutes < 0 ? "TRỄ HẠN" : "Sắp trễ";
-
-                                if (!state.detectedDossiers.includes(maHoSoFull)) {
-                                    state.detectedDossiers.push(maHoSoFull);
-                                    sessionStorage.setItem('mplis_detected_dossiers', JSON.stringify(state.detectedDossiers));
-                                    writeLog(`🚨 [${status}] ${maHoSoFull} | ${buocXl}`);
-                                }
-                            }
-                        }
-                    }
                 }
             });
 
-            document.getElementById('stat-m-count').textContent = countWarning;
-            writeLog(`✅ Tìm thấy ${state.allDossiers.length} hồ sơ. Có ${countWarning} hồ sơ cần chú ý.`);
-
-            // Sắp xếp theo Hạn trả tăng dần (gần nhất lên đầu), hồ sơ không có hạn xuống cuối
-            state.allDossiers.sort((a, b) => {
-                const da = parseDateVn(a.henTraStr);
-                const db = parseDateVn(b.henTraStr);
-                if (!da && !db) return 0;
-                if (!da) return 1;
-                if (!db) return -1;
-                return da - db;
-            });
-
-            // Sắp xếp lại DOM theo thứ tự đã sort
-            if (state.allDossiers.length > 0) {
-                const tbody = state.allDossiers[0].element.parentNode;
-                if (tbody) state.allDossiers.forEach(dos => tbody.appendChild(dos.element));
-            }
-
+            writeLog(`✅ Tìm thấy ${state.allDossiers.length} hồ sơ, ${state.allDossiers.filter(d => d.isKetIso).length} hồ sơ Kết ISO.`);
             applyFilters();
         }
 
@@ -293,19 +211,6 @@ import { fallbackCopyTextToClipboard } from './utils.js';
 
                 const btnCopyAll = document.getElementById('btn-m-copy-all');
                 if (btnCopyAll) btnCopyAll.onclick = copyAllVisible;
-
-                document.querySelectorAll('#tab-alert .mplis-filter-tab').forEach(tab => {
-                    tab.onclick = (e) => {
-                        document.querySelectorAll('#tab-alert .mplis-filter-tab').forEach(t => {
-                            t.style.background = 'transparent';
-                            t.style.color = '#94a3b8';
-                        });
-                        e.target.style.background = 'rgba(14,165,233,0.3)';
-                        e.target.style.color = '#fff';
-                        state.currentTab = e.target.dataset.step;
-                        applyFilters();
-                    };
-                });
             },
             getTopState: function () { return state; }
         };

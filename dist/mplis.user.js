@@ -2,7 +2,7 @@
 // @name         MPLIS Auto Tool
 // @namespace    http://tampermonkey.net/
 // @version      8.0
-// @description  Tự động hoá xử lý hồ sơ trên MPLIS/VBDLIS: chạy quy trình QT0-QT5, nhắc hồ sơ trễ hạn, xuất dữ liệu sang Google Sheet và tự điền sẵn màn hình Cập nhật pháp lý.
+// @description  Tự động hoá xử lý hồ sơ trên MPLIS/VBDLIS: chạy quy trình QT0-QT5, xuất dữ liệu sang Google Sheet và tự điền sẵn màn hình Cập nhật pháp lý.
 // @author       Việt
 // @match        *://*.mplis.gov.vn/*
 // @match        *://dla.mplis.gov.vn/*
@@ -3185,19 +3185,9 @@
   }();
 
   // src/alert-module.js
-  var AlertModule = function() {
-    let savedDetected = [];
-    try {
-      savedDetected = JSON.parse(sessionStorage.getItem("mplis_detected_dossiers")) || [];
-    } catch (e) {
-    }
+  var AlertModule = /* @__PURE__ */ function() {
     const state = {
-      alertThresholdMinutes: 1440,
-      // mặc định 1 ngày (1440 phút)
-      detectedDossiers: savedDetected,
-      allDossiers: [],
-      currentTab: "all",
-      searchQuery: ""
+      allDossiers: []
     };
     function writeLog(msg) {
       const logContent = document.getElementById("vbdlis-m-logs");
@@ -3242,30 +3232,11 @@
         }, 2500);
       }).catch((err) => writeLog("⚠️ Lỗi copy: " + err));
     }
-    function parseDateVn(dateStr) {
-      if (!dateStr) return null;
-      const parts = dateStr.split(/[\:\/ ]+/);
-      if (parts.length >= 5) {
-        const day = parseInt(parts[0], 10);
-        const month = parseInt(parts[1], 10) - 1;
-        const year = parseInt(parts[2], 10);
-        const hours = parseInt(parts[3], 10);
-        const minutes = parseInt(parts[4], 10);
-        return new Date(year, month, day, hours, minutes);
-      }
-      return null;
-    }
     function applyFilters() {
       let visibleCount = 0;
       state.allDossiers.forEach((dos) => {
         let isMatch = true;
-        if (state.currentTab !== "iso" && dos.isKetIso) isMatch = false;
-        if (isMatch && state.currentTab === "iso" && !dos.isKetIso) isMatch = false;
-        if (isMatch && state.currentTab === "luutru" && !dos.buocXl.includes("Lưu trữ hồ sơ")) isMatch = false;
-        if (isMatch && state.searchQuery) {
-          const queryMatch = dos.maHoSo.toLowerCase().includes(state.searchQuery) || dos.nguoiNop.toLowerCase().includes(state.searchQuery);
-          if (!queryMatch) isMatch = false;
-        }
+        if (!dos.isKetIso) isMatch = false;
         dos.element.style.display = isMatch ? "" : "none";
         if (isMatch) visibleCount++;
       });
@@ -3291,15 +3262,9 @@
     function doScan() {
       const trs = document.querySelectorAll('tr[role="row"]');
       state.allDossiers = [];
-      let countWarning = 0;
-      const now2 = /* @__PURE__ */ new Date();
-      state.alertThresholdMinutes = parseFloat(document.getElementById("cfg-alert-minutes").value) || 1440;
-      const msPerMinute = 60 * 1e3;
       trs.forEach((tr) => {
         if (tr.querySelector("th")) return;
         const isKetIso = tr.textContent.toLowerCase().includes("kết iso");
-        const playPauseIcon = tr.querySelector(".st-column i");
-        const isPaused = playPauseIcon && playPauseIcon.classList.contains("fa-pause");
         const col1 = tr.querySelector(".col-md-3:nth-child(1)");
         const maHoSoEl = col1 ? col1.querySelector("b") : null;
         const maHoSoFull = maHoSoEl ? maHoSoEl.textContent.trim() : "";
@@ -3358,48 +3323,11 @@
           if (bElements.length > 0) nguoiNop2 = bElements[0].textContent.trim().toUpperCase();
         }
         if (maHoSoFull) {
-          const dossier = { maHoSo: maHoSoFull, maHoSoRutGon, loaiHoSo, diaChi, tiepNhanStr, henTraStr, buocXl, nguoiNop: nguoiNop2, isPaused, isKetIso, element: tr };
+          const dossier = { maHoSo: maHoSoFull, maHoSoRutGon, loaiHoSo, diaChi, tiepNhanStr, henTraStr, buocXl, nguoiNop: nguoiNop2, isKetIso, element: tr };
           state.allDossiers.push(dossier);
-          tr.style.backgroundColor = "";
-          tr.style.borderLeft = "";
-          const isCuaToi = buocXl.includes("Lưu trữ hồ sơ");
-          if (isPaused) {
-            tr.style.backgroundColor = "#f1f5f9";
-            tr.style.borderLeft = "4px solid #94a3b8";
-          } else if (henTraStr && !isKetIso && isCuaToi) {
-            const henTra = parseDateVn(henTraStr);
-            if (henTra) {
-              const diffMs = henTra - now2;
-              const diffMinutes = diffMs / msPerMinute;
-              if (diffMinutes <= state.alertThresholdMinutes) {
-                countWarning++;
-                tr.style.backgroundColor = diffMinutes < 0 ? "#fee2e2" : "#fef3c7";
-                tr.style.borderLeft = diffMinutes < 0 ? "4px solid #ef4444" : "4px solid #f59e0b";
-                const status = diffMinutes < 0 ? "TRỄ HẠN" : "Sắp trễ";
-                if (!state.detectedDossiers.includes(maHoSoFull)) {
-                  state.detectedDossiers.push(maHoSoFull);
-                  sessionStorage.setItem("mplis_detected_dossiers", JSON.stringify(state.detectedDossiers));
-                  writeLog(`🚨 [${status}] ${maHoSoFull} | ${buocXl}`);
-                }
-              }
-            }
-          }
         }
       });
-      document.getElementById("stat-m-count").textContent = countWarning;
-      writeLog(`✅ Tìm thấy ${state.allDossiers.length} hồ sơ. Có ${countWarning} hồ sơ cần chú ý.`);
-      state.allDossiers.sort((a, b) => {
-        const da = parseDateVn(a.henTraStr);
-        const db = parseDateVn(b.henTraStr);
-        if (!da && !db) return 0;
-        if (!da) return 1;
-        if (!db) return -1;
-        return da - db;
-      });
-      if (state.allDossiers.length > 0) {
-        const tbody = state.allDossiers[0].element.parentNode;
-        if (tbody) state.allDossiers.forEach((dos) => tbody.appendChild(dos.element));
-      }
+      writeLog(`✅ Tìm thấy ${state.allDossiers.length} hồ sơ, ${state.allDossiers.filter((d) => d.isKetIso).length} hồ sơ Kết ISO.`);
       applyFilters();
     }
     return {
@@ -3437,18 +3365,6 @@
         }
         const btnCopyAll = document.getElementById("btn-m-copy-all");
         if (btnCopyAll) btnCopyAll.onclick = copyAllVisible;
-        document.querySelectorAll("#tab-alert .mplis-filter-tab").forEach((tab) => {
-          tab.onclick = (e) => {
-            document.querySelectorAll("#tab-alert .mplis-filter-tab").forEach((t) => {
-              t.style.background = "transparent";
-              t.style.color = "#94a3b8";
-            });
-            e.target.style.background = "rgba(14,165,233,0.3)";
-            e.target.style.color = "#fff";
-            state.currentTab = e.target.dataset.step;
-            applyFilters();
-          };
-        });
       },
       getTopState: function() {
         return state;
@@ -3660,36 +3576,6 @@
     return search(buildPattern(raw));
   }
 
-  // src/han-tra.js
-  function hanTraMs(r) {
-    const m = /\/Date\((-?\d+)\)\//.exec(r && r.ngayhenTra || "");
-    return m ? parseInt(m[1], 10) : null;
-  }
-  function phanLoaiHan(rows, now2, phutSap) {
-    const tre = [], sap = [];
-    const gioiHan = now2 + phutSap * 6e4;
-    (rows || []).forEach((r) => {
-      const t = hanTraMs(r);
-      if (t === null) return;
-      if (t < now2) tre.push({ r, t });
-      else if (t <= gioiHan) sap.push({ r, t });
-    });
-    const theoHan = (a, b) => a.t - b.t;
-    return { tre: tre.sort(theoHan), sap: sap.sort(theoHan) };
-  }
-  function mocDaToi(conLaiMs, phutSap, n) {
-    const r = [];
-    for (let i = 0; i < n; i++) if (conLaiMs <= phutSap * 6e4 * (n - i) / n) r.push(i);
-    return r;
-  }
-  function khoangThoiGian(ms) {
-    const p = Math.round(Math.abs(ms) / 6e4);
-    if (p < 60) return p + " phút";
-    const g = Math.floor(p / 60);
-    if (g < 24) return g + " giờ" + (p % 60 ? " " + p % 60 + " phút" : "");
-    return Math.floor(g / 24) + " ngày" + (g % 24 ? " " + g % 24 + " giờ" : "");
-  }
-
   // src/van-ban.js
   var THAY_THE = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&amp;": "&" };
   function htmlSangChu(html) {
@@ -3730,8 +3616,6 @@
   var K_BASE = "mplis_tg_baseline";
   var K_SEC = "mplis_tg_interval";
   var K_ALERT_ERR = "mplis_tg_alert_error";
-  var K_NHAC_ON = "mplis_tg_nhac_tre";
-  var K_NHAC = "mplis_tg_nhac_da_gui";
   var K_ZL_TOKEN = "mplis_zl_token";
   var K_ZL_CHAT = "mplis_zl_chat";
   var ZL_TOI_DA = 1900;
@@ -3912,13 +3796,12 @@
     return chiaTheoDo(text, ZL_TOI_DA).reduce((p, t) => p.then(() => zaloGoi("sendMessage", { chat_id: chat, text: t })), Promise.resolve());
   }
   var K_KENH = "mplis_kenh";
-  var LOAI_TIN = [["moi", "Hồ sơ mới"], ["tre", "Sắp trễ hạn"], ["loi", "Auto dừng vì lỗi"], ["lenh", "Trả lời lệnh (/tong, /tre…)"]];
+  var LOAI_TIN = [["moi", "Hồ sơ mới"], ["loi", "Auto dừng vì lỗi"], ["lenh", "Trả lời lệnh (/tong, /chitiet…)"]];
   var macDinhKenh = (k, l) => {
     if (l === "on") {
       const v = ls.get(K_KENH, "ca");
       return v === "tg" || v === "zl" ? v === k : true;
     }
-    if (l === "tre") return ls.get(K_NHAC_ON, "true") !== "false";
     if (l === "loi") return ls.get(K_ALERT_ERR, "true") !== "false";
     return true;
   };
@@ -3926,11 +3809,6 @@
     const v = ls.get("mplis_ch_" + k + "_" + l);
     return v === "" ? macDinhKenh(k, l) : v === "true";
   };
-  var gioiHanGio = (v, macDinh) => Math.min(720, Math.max(1 / 12, parseFloat(String(v).replace(",", ".")) || macDinh));
-  var DON_VI = { phut: 1 / 60, gio: 1, ngay: 24 };
-  var donViBaoTre = (k) => ls.get("mplis_ch_" + k + "_dv") in DON_VI ? ls.get("mplis_ch_" + k + "_dv") : "gio";
-  var gioBaoTre = (k) => gioiHanGio(ls.get("mplis_ch_" + k + "_gio"), 2);
-  var soLanNhac = (k) => Math.min(10, Math.max(1, parseInt(ls.get("mplis_ch_" + k + "_lan"), 10) || 1));
   var dungTg = () => kenhBat("tg", "on");
   var dungZl = () => kenhBat("zl", "on");
   var coTg = () => !!(ls.get(K_TOKEN).trim() && ls.get(K_CHAT).trim());
@@ -3986,54 +3864,6 @@
     } else if (st.total !== null) msg += "\n" + KE + "\n📊 Đang chờ xử lý: <b>" + st.total + "</b> bộ";
     return msg;
   }
-  function dongTre(x, now2) {
-    const nn = docNguoiNop(x.r);
-    return "  ▸ <b>" + escapeHtml(String(x.r.soBienNhan || "").toUpperCase()) + "</b>" + (nn ? " · " + escapeHtml(nn) : "") + " · " + (x.t < now2 ? "🔴 trễ " : "⏳ còn ") + khoangThoiGian(x.t - now2) + dongPhu(x.r);
-  }
-  async function nhacSapTre() {
-    if (!st.working) return;
-    const now2 = Date.now();
-    let daNhac;
-    try {
-      daNhac = new Set(JSON.parse(ls.get(K_NHAC, "[]")));
-    } catch (e) {
-      daNhac = /* @__PURE__ */ new Set();
-    }
-    let loi = null;
-    for (const k of ["tg", "zl"]) {
-      if (!(k === "tg" ? telegramSan("tre") : zaloSan("tre"))) continue;
-      const phut = Math.round(gioBaoTre(k) * 60);
-      const n = soLanNhac(k);
-      const khoa = (x, i) => k + "|" + x.r.soBienNhan + "|" + x.t + "|" + i;
-      const daToi = (x) => mocDaToi(x.t - now2, phut, n);
-      const moi = phanLoaiHan(st.working, now2, phut).sap.filter((x) => daToi(x).some((i) => !daNhac.has(khoa(x, i))));
-      if (!moi.length) continue;
-      try {
-        await guiTatCa("⏰ <b>HỒ SƠ SẮP ĐẾN HẠN TRẢ</b> (còn dưới " + khoangThoiGian(phut * 6e4) + ")\n" + KE + "\n" + moi.map((x) => dongTre(x, now2)).join("\n"), "tre", k);
-        moi.forEach((x) => daToi(x).forEach((i) => daNhac.add(khoa(x, i))));
-      } catch (e) {
-        loi = e;
-      }
-    }
-    const con = new Set(st.working.map((r) => r.soBienNhan + "|" + hanTraMs(r)));
-    ls.set(K_NHAC, JSON.stringify(Array.from(daNhac).filter((x) => {
-      const p = x.split("|");
-      return con.has(p[1] + "|" + p[2]);
-    }).slice(-3e3)));
-    if (loi) throw loi;
-  }
-  function tomTatTre(doi) {
-    if (!st.working) return "Chưa có dữ liệu hồ sơ. Thử lại sau ít giây.";
-    const gio = gioiHanGio(doi, 1);
-    const now2 = Date.now();
-    const { tre, sap } = phanLoaiHan(st.working, now2, Math.round(gio * 60));
-    const tenGio = gio + " giờ";
-    if (!tre.length && !sap.length) return "✅ <b>Không có hồ sơ trễ hoặc sắp trễ trong " + tenGio + " tới.</b>";
-    let msg = "";
-    if (tre.length) msg += "🔴 <b>ĐÃ TRỄ HẠN: " + tre.length + " bộ</b>\n" + KE + "\n" + tre.map((x) => dongTre(x, now2)).join("\n");
-    if (sap.length) msg += (msg ? "\n\n" : "") + "🟠 <b>SẮP TRỄ trong " + tenGio + ": " + sap.length + " bộ</b>\n" + KE + "\n" + sap.map((x) => dongTre(x, now2)).join("\n");
-    return msg;
-  }
   async function tick(manual) {
     if (st.busy) return;
     if (!manual && !isOn()) return;
@@ -4083,7 +3913,6 @@
       } else {
         st.msg = fresh.length ? fresh.length + " thông báo mới (chưa gửi vì đang tắt)." : "Không có hồ sơ mới.";
       }
-      if (isOn()) await nhacSapTre();
     } catch (e) {
       st.msg = "❌ " + e.message + " (sẽ thử lại, không bỏ sót).";
     } finally {
@@ -4252,7 +4081,7 @@
     if (cur) parts.push(cur);
     return parts.reduce((p, t) => p.then(() => tgGoi("sendMessage", { chat_id: chat, text: t, parse_mode: "HTML", disable_web_page_preview: true })), Promise.resolve());
   }
-  var HUONG_DAN = "🤖 <b>BOT MPLIS — CÁCH HỎI</b>\n" + KE + '\n📊 <b>/tong</b> — tổng số bộ đang chờ, mỗi người chuyển bao nhiêu\n📋 <b>/chitiet</b> — như trên, kèm từng hồ sơ (mã, người nộp, giờ chuyển)\n👤 <b>/ai thoi</b> — hồ sơ của người có tên chứa "thoi" (gõ không dấu cũng được)\n⏰ <b>/tre</b> — hồ sơ đã trễ + sắp trễ trong 1 giờ (<b>/tre 3</b> = trong 3 giờ). Bot cũng tự nhắc khi hồ sơ sắp đến hạn trả\n🔎 <b>/tracuu 0402</b> — hồ sơ đi tới đâu, ai đang giữ, hẹn trả khi nào\n      Gõ thẳng đuôi mã (VD: <b>0402</b> hoặc <b>9-0402</b>) cũng được\n🔄 <b>/f5</b> — tải lại trang MPLIS trên máy (khi trang treo hoặc hết phiên)\n❓ <b>/help</b> — hiện bảng này\n' + KE + "\nGõ chữ khác bot sẽ hiện /tong.";
+  var HUONG_DAN = "🤖 <b>BOT MPLIS — CÁCH HỎI</b>\n" + KE + '\n📊 <b>/tong</b> — tổng số bộ đang chờ, mỗi người chuyển bao nhiêu\n📋 <b>/chitiet</b> — như trên, kèm từng hồ sơ (mã, người nộp, giờ chuyển)\n👤 <b>/ai thoi</b> — hồ sơ của người có tên chứa "thoi" (gõ không dấu cũng được)\n🔎 <b>/tracuu 0402</b> — hồ sơ đi tới đâu, ai đang giữ, hẹn trả khi nào\n      Gõ thẳng đuôi mã (VD: <b>0402</b> hoặc <b>9-0402</b>) cũng được\n🔄 <b>/f5</b> — tải lại trang MPLIS trên máy (khi trang treo hoặc hết phiên)\n❓ <b>/help</b> — hiện bảng này\n' + KE + "\nGõ chữ khác bot sẽ hiện /tong.";
   var boDau = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase();
   function tomTatNguoi(tuKhoa) {
     if (!st.working) return "Chưa có dữ liệu hồ sơ. Thử lại sau ít giây.";
@@ -4329,7 +4158,6 @@
         { command: "tong", description: "Tổng hồ sơ đang chờ, ai chuyển bao nhiêu" },
         { command: "chitiet", description: "Chi tiết từng hồ sơ" },
         { command: "ai", description: "Xem hồ sơ của 1 người: /ai thoi" },
-        { command: "tre", description: "Hồ sơ đã trễ và sắp trễ hạn" },
         { command: "tracuu", description: "Hồ sơ đi tới đâu: /tracuu 0402" },
         { command: "f5", description: "Tải lại trang MPLIS trên máy" },
         { command: "help", description: "Hướng dẫn" }
@@ -4364,10 +4192,6 @@
       if (run && run.isRunning && !/ep|force/i.test(doi)) return "⚠️ Đang làm dở hồ sơ, tải lại trang giữa chừng có thể làm hỏng việc đang làm.\nMuốn vẫn tải lại thì gõ <b>/f5 ep</b>.";
       canTaiLai = true;
       return "🔄 Đang tải lại trang (F5)...";
-    }
-    if (/^(tre|trehan|han)$/.test(lenh)) {
-      await lamMoiDuLieu();
-      return tomTatTre(doi);
     }
     if (/^(tracuu|tc|tim|hoso)$/.test(lenh)) return traCuuBot(doi);
     if (/\d{3,}/.test(t) && !/^\/(tong|chitiet|ai)\b/i.test(t)) return traCuuBot(t.replace(/^\/\S+\s*/, ""));
@@ -4472,7 +4296,7 @@
         } catch (e) {
           tra = "❌ Lỗi: " + escapeHtml(e.message);
         }
-        await guiZalo(htmlSangChu(tra) + (/^\/?(start|help|hd|huongdan|trogiup)\b/i.test(String(m.text).trim()) ? "" : "\n" + KE + "\n💡 Gõ: /tong · /chitiet · /tre · /ai <tên> · /tracuu 0402 · /f5 · /help"));
+        await guiZalo(htmlSangChu(tra) + (/^\/?(start|help|hd|huongdan|trogiup)\b/i.test(String(m.text).trim()) ? "" : "\n" + KE + "\n💡 Gõ: /tong · /chitiet · /ai <tên> · /tracuu 0402 · /f5 · /help"));
         if (canTaiLai) {
           canTaiLai = false;
           setTimeout(() => {
@@ -4525,7 +4349,7 @@
   }
   function khoiKenh(k, ten, oNhap) {
     const tick2 = (l, nhan) => '<label style="display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--mplis-text);"><input type="checkbox" id="ch-' + k + "-" + l + '" ' + (kenhBat(k, l) ? "checked" : "") + "> " + nhan + "</label>";
-    return '<div id="kenh-' + k + '" style="padding:8px 0; border-top:1px solid var(--mplis-border);"><div class="mplis-bypass-row" style="padding:0 0 6px;"><div class="mplis-bypass-row-label"><strong>' + ten + '</strong></div><label class="mplis-toggle-sw"><input type="checkbox" id="ch-' + k + '-on" ' + (kenhBat(k, "on") ? "checked" : "") + '><span class="mplis-toggle-track"></span></label></div>' + oNhap + '<div style="display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--mplis-text-dim); margin:4px 0;">Báo trễ trước <input type="number" id="ch-' + k + '-gio" min="1" step="any" value="' + Math.round(gioBaoTre(k) / DON_VI[donViBaoTre(k)] * 100) / 100 + '" style="width:60px; padding:4px; text-align:center;"> <select id="ch-' + k + '-dv" style="padding:4px;">' + [["phut", "phút"], ["gio", "giờ"], ["ngay", "ngày"]].map(([v, t]) => '<option value="' + v + '"' + (donViBaoTre(k) === v ? " selected" : "") + ">" + t + "</option>").join("") + '</select>, nhắc <input type="number" id="ch-' + k + '-lan" min="1" max="10" step="1" value="' + soLanNhac(k) + '" style="width:48px; padding:4px; text-align:center;"> lần</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; margin-top:2px;">' + LOAI_TIN.map(([l, nhan]) => tick2(l, nhan)).join("") + "</div></div>";
+    return '<div id="kenh-' + k + '" style="padding:8px 0; border-top:1px solid var(--mplis-border);"><div class="mplis-bypass-row" style="padding:0 0 6px;"><div class="mplis-bypass-row-label"><strong>' + ten + '</strong></div><label class="mplis-toggle-sw"><input type="checkbox" id="ch-' + k + '-on" ' + (kenhBat(k, "on") ? "checked" : "") + '><span class="mplis-toggle-track"></span></label></div>' + oNhap + '<div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; margin-top:2px;">' + LOAI_TIN.map(([l, nhan]) => tick2(l, nhan)).join("") + "</div></div>";
   }
   var NotifyModule = {
     html() {
@@ -4579,19 +4403,6 @@
           render();
         };
       }));
-      ["tg", "zl"].forEach((k) => {
-        el("ch-" + k + "-lan").oninput = (e) => {
-          const v = parseInt(e.target.value, 10);
-          if (v >= 1) ls.set("mplis_ch_" + k + "_lan", String(Math.min(10, v)));
-        };
-        const luuKhung = () => {
-          const v = parseFloat(String(el("ch-" + k + "-gio").value).replace(",", "."));
-          ls.set("mplis_ch_" + k + "_dv", el("ch-" + k + "-dv").value);
-          if (v > 0) ls.set("mplis_ch_" + k + "_gio", String(gioiHanGio(v * DON_VI[el("ch-" + k + "-dv").value], 2)));
-        };
-        el("ch-" + k + "-gio").oninput = luuKhung;
-        el("ch-" + k + "-dv").onchange = luuKhung;
-      });
       const card = el("tg-cfg-card");
       el("tg-cfg-toggle").onclick = () => {
         const o = card.classList.toggle("open");
@@ -4642,7 +4453,6 @@
       el("tg-reset").onclick = () => {
         ls.set(K_SEEN, "[]");
         ls.set(K_BASE, "false");
-        ls.set(K_NHAC, "[]");
         st.msg = "Đã xoá lịch sử. Lần kiểm tra tới ghi lại mốc, không gửi tin cũ.";
         render();
       };
@@ -4783,7 +4593,7 @@
             <div class="mplis-shell">
                 <div class="mplis-tabs">
                     <button class="mplis-tab active" data-tab="tab-process" title="Xử lý Quy trình" aria-label="Xử lý Quy trình">${ICON_PROCESS}</button>
-                    <button class="mplis-tab" data-tab="tab-alert" title="Nhắc nhở hồ sơ trễ hạn" aria-label="Nhắc nhở hồ sơ trễ hạn">${ICON_ALERT}</button>
+                    <button class="mplis-tab" data-tab="tab-alert" title="Hồ sơ Kết ISO" aria-label="Hồ sơ Kết ISO">${ICON_ALERT}</button>
                     <button class="mplis-tab" data-tab="tab-excel" title="Xuất dữ liệu Excel" aria-label="Xuất dữ liệu Excel">${ICON_EXCEL}</button>
                     <button class="mplis-tab" data-tab="tab-lookup" title="Tra cứu hồ sơ" aria-label="Tra cứu hồ sơ">${ICON_SEARCH}</button>
                     <button class="mplis-tab" data-tab="tab-notify" title="Thông báo hồ sơ mới" aria-label="Thông báo hồ sơ mới">${ICON_BELL}</button>
@@ -4954,28 +4764,20 @@
 
                     <!-- TAB 2: ALERT -->
                     <div class="mplis-panel-body" id="tab-alert">
-                        <div style="display:flex; gap:4px; background:var(--mplis-surface); padding:4px; border-radius:9px; margin-bottom:12px;">
-                            <button class="mplis-filter-tab active" data-step="all" style="flex:1; padding:8px 0; font-size:12px; border:none; background:transparent; border-radius:6px; color:#fff; cursor:pointer;">Tất cả</button>
-                            <button class="mplis-filter-tab" data-step="luutru" style="flex:1; padding:8px 0; font-size:12px; border:none; background:transparent; border-radius:6px; color:#94a3b8; cursor:pointer;">Lưu trữ hồ sơ</button>
-                            <button class="mplis-filter-tab" data-step="iso" style="flex:1; padding:8px 0; font-size:12px; border:none; background:transparent; border-radius:6px; color:#94a3b8; cursor:pointer;">Kết ISO</button>
-
-                        </div>
-
                         <div style="display:flex; justify-content:space-between; margin-bottom: 12px; font-size: 12px; color: var(--mplis-text-dim);">
-                            <div style="display:flex; align-items:center; gap:6px;">Báo trước (phút): <input type="number" id="cfg-alert-minutes" value="1440" step="1" style="width:60px; padding:4px; background:rgba(0,0,0,0.25); border:1px solid var(--mplis-border); border-radius:6px; color:#fff; text-align:center;"></div>
+                            <div>Danh sách hồ sơ Kết ISO trên màn hình</div>
                             <div style="display:flex; align-items:center; gap:5px;">Hiển thị: <span id="stat-m-visible" style="color:var(--mplis-good); font-weight:bold; font-size:12px;">0</span> / <span id="stat-m-total" style="color:var(--mplis-accent-2); font-weight:bold; font-size:12px;">0</span></div>
                         </div>
 
                         <div style="display:flex; gap: 8px; margin-bottom: 12px;">
                             <button class="mplis-btn-primary" id="btn-m-reload-table" style="flex:1; padding:10px; background:linear-gradient(135deg,#8b5cf6,#7c3aed);" title="Tải lại bảng dữ liệu"><i class="fa fa-refresh"></i></button>
-                            <button class="mplis-btn-primary" id="btn-m-scan-now" style="flex:1; padding:10px;" title="Quét & Phân loại dữ liệu hiện tại"><i class="fa fa-magic"></i></button>
+                            <button class="mplis-btn-primary" id="btn-m-scan-now" style="flex:1; padding:10px;" title="Quét hồ sơ Kết ISO trên màn hình"><i class="fa fa-magic"></i></button>
                             <button class="mplis-btn-primary" id="btn-m-copy-all" style="flex:1; padding:10px; background:linear-gradient(135deg,#10b981,#059669);" title="Copy danh sách hồ sơ đang lọc"><i class="fa fa-copy"></i></button>
                         </div>
 
                         <div class="mplis-status-bar" style="margin-top:0;">
                             <div class="mplis-status-row">
                                 <div class="mplis-status-lbl"><span class="mplis-status-dot" id="stat-m-status-dot"></span><span id="stat-m-status">Chờ lệnh quét</span></div>
-                                <div style="color: var(--mplis-text-dim);">Cảnh báo: <span id="stat-m-count" style="color: var(--mplis-bad); font-weight: bold;">0</span></div>
                             </div>
                             <div class="mplis-log" id="vbdlis-m-logs" style="height: 80px; overflow-y: auto; white-space: pre-wrap;">Sẵn sàng</div>
                         </div>
