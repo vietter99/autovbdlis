@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MPLIS Auto Tool
 // @namespace    http://tampermonkey.net/
-// @version      8.0
+// @version      8.1
 // @description  Tự động hoá xử lý hồ sơ trên MPLIS/VBDLIS: chạy quy trình QT0-QT5, xuất dữ liệu sang Google Sheet và tự điền sẵn màn hình Cập nhật pháp lý.
 // @author       Việt
 // @match        *://*.mplis.gov.vn/*
@@ -3197,24 +3197,9 @@
 `;
       logContent.scrollTop = logContent.scrollHeight;
     }
-    function updateStatus(text, type) {
-      const statusText = document.getElementById("stat-m-status");
-      const statusDot = document.getElementById("stat-m-status-dot");
-      if (statusText) statusText.textContent = text;
-      if (statusDot) {
-        statusDot.className = "mplis-status-dot";
-        if (type === "active") statusDot.classList.add("active");
-        if (type === "waiting") statusDot.classList.add("waiting");
-        if (type === "idle") statusDot.classList.remove("active", "waiting");
-      }
-    }
+    const dsIso = () => state.allDossiers.filter((d) => d.isKetIso);
     function copyAllVisible() {
-      let lines = [];
-      state.allDossiers.forEach((dos) => {
-        if (dos.element.style.display !== "none") {
-          lines.push(`${dos.loaiHoSo}	${dos.maHoSoRutGon}	${dos.nguoiNop}	${dos.diaChi}`);
-        }
-      });
+      const lines = dsIso().map((dos) => `${dos.loaiHoSo}	${dos.maHoSoRutGon}	${dos.nguoiNop}	${dos.diaChi}`);
       if (lines.length === 0) {
         writeLog("ℹ️ Không có hồ sơ nào đang hiển thị để copy.");
         return;
@@ -3233,17 +3218,10 @@
       }).catch((err) => writeLog("⚠️ Lỗi copy: " + err));
     }
     function applyFilters() {
-      let visibleCount = 0;
-      state.allDossiers.forEach((dos) => {
-        let isMatch = true;
-        if (!dos.isKetIso) isMatch = false;
-        dos.element.style.display = isMatch ? "" : "none";
-        if (isMatch) visibleCount++;
-      });
       const elTotal = document.getElementById("stat-m-total");
       const elVisible = document.getElementById("stat-m-visible");
       if (elTotal) elTotal.textContent = state.allDossiers.length;
-      if (elVisible) elVisible.textContent = visibleCount;
+      if (elVisible) elVisible.textContent = dsIso().length;
     }
     function scanTable() {
       const btn = document.getElementById("btn-m-scan-now");
@@ -3264,7 +3242,6 @@
       state.allDossiers = [];
       trs.forEach((tr) => {
         if (tr.querySelector("th")) return;
-        const isKetIso = tr.textContent.toLowerCase().includes("kết iso");
         const col1 = tr.querySelector(".col-md-3:nth-child(1)");
         const maHoSoEl = col1 ? col1.querySelector("b") : null;
         const maHoSoFull = maHoSoEl ? maHoSoEl.textContent.trim() : "";
@@ -3295,27 +3272,9 @@
             diaChi = fullAddr.toUpperCase();
           }
         }
-        const col2 = tr.querySelector(".col-md-3:nth-child(2)");
-        let henTraStr = "";
-        let tiepNhanStr = "";
-        if (col2) {
-          const badge = col2.querySelector(".badge-warning span, .badge-info span, .badge span");
-          if (badge) henTraStr = badge.textContent.trim();
-          const spanLabels = col2.querySelectorAll("span");
-          for (let i = 0; i < spanLabels.length; i++) {
-            if (spanLabels[i].textContent.includes("Tiếp nhận:")) {
-              const nextDiv = spanLabels[i].parentElement.nextElementSibling;
-              if (nextDiv) tiepNhanStr = nextDiv.textContent.trim();
-              break;
-            }
-          }
-        }
         const col3 = tr.querySelector(".col-md-3:nth-child(3)");
-        let buocXl = "";
-        if (col3) {
-          const bElements = col3.querySelectorAll("b");
-          if (bElements.length > 0) buocXl = bElements[0].textContent.trim();
-        }
+        const bBuoc = col3 ? col3.querySelector("b") : null;
+        const isKetIso = !!bBuoc && bBuoc.textContent.toLowerCase().includes("kết iso");
         const col4 = tr.querySelector(".col-md-3:nth-child(4)");
         let nguoiNop2 = "";
         if (col4) {
@@ -3323,11 +3282,13 @@
           if (bElements.length > 0) nguoiNop2 = bElements[0].textContent.trim().toUpperCase();
         }
         if (maHoSoFull) {
-          const dossier = { maHoSo: maHoSoFull, maHoSoRutGon, loaiHoSo, diaChi, tiepNhanStr, henTraStr, buocXl, nguoiNop: nguoiNop2, isKetIso, element: tr };
+          const dossier = { maHoSo: maHoSoFull, maHoSoRutGon, loaiHoSo, diaChi, nguoiNop: nguoiNop2, isKetIso };
           state.allDossiers.push(dossier);
         }
       });
-      writeLog(`✅ Tìm thấy ${state.allDossiers.length} hồ sơ, ${state.allDossiers.filter((d) => d.isKetIso).length} hồ sơ Kết ISO.`);
+      const iso = dsIso();
+      writeLog(`✅ Tìm thấy ${state.allDossiers.length} hồ sơ, ${iso.length} hồ sơ Kết ISO.`);
+      iso.forEach((d) => writeLog(`  ▸ ${d.maHoSo}${d.nguoiNop ? " · " + d.nguoiNop : ""}`));
       applyFilters();
     }
     return {
@@ -3365,9 +3326,6 @@
         }
         const btnCopyAll = document.getElementById("btn-m-copy-all");
         if (btnCopyAll) btnCopyAll.onclick = copyAllVisible;
-      },
-      getTopState: function() {
-        return state;
       }
     };
   }();
@@ -4511,7 +4469,7 @@
   // src/inject-panel.js
   var svgIcon = (paths, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="flex-shrink:0;">${paths}</svg>`;
   var ICON_PROCESS = svgIcon('<circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>');
-  var ICON_ALERT = svgIcon('<circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline>');
+  var ICON_ALERT = svgIcon('<polyline points="20 6 9 17 4 12"></polyline>');
   var ICON_EXCEL = svgIcon('<line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line>');
   var ICON_SETTINGS = svgIcon('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>');
   var ICON_SEARCH = svgIcon('<circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>');
@@ -6786,7 +6744,7 @@
     }, 300);
     topWin.MPLIS_AUTO_TOGGLE_FUNC = toggleProcess;
     try {
-      ["mplis_notify_logged", "mplis_notify_resolved"].forEach((k) => localStorage.removeItem(k));
+      ["mplis_notify_logged", "mplis_notify_resolved", "mplis_tg_nhac_tre", "mplis_tg_nhac_da_gui"].forEach((k) => localStorage.removeItem(k));
     } catch (e) {
     }
   }

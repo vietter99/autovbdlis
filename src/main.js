@@ -25,7 +25,7 @@ import './dakyso-bypass.js';
         }, 300);
         topWin.MPLIS_AUTO_TOGGLE_FUNC = toggleProcess;
         // Dọn khoá cũ của tính năng đã bỏ để trả lại chỗ cho bộ nhớ trình duyệt.
-        try { ['mplis_notify_logged', 'mplis_notify_resolved'].forEach(k => localStorage.removeItem(k)); } catch (e) { }
+        try { ['mplis_notify_logged', 'mplis_notify_resolved', 'mplis_tg_nhac_tre', 'mplis_tg_nhac_da_gui'].forEach(k => localStorage.removeItem(k)); } catch (e) { }
     }
 
     window.addEventListener('keydown', (e) => {

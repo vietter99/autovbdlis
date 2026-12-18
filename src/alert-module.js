@@ -13,25 +13,10 @@ import { fallbackCopyTextToClipboard } from './utils.js';
             logContent.scrollTop = logContent.scrollHeight;
         }
 
-        function updateStatus(text, type) {
-            const statusText = document.getElementById('stat-m-status');
-            const statusDot = document.getElementById('stat-m-status-dot');
-            if (statusText) statusText.textContent = text;
-            if (statusDot) {
-                statusDot.className = 'mplis-status-dot';
-                if (type === 'active') statusDot.classList.add('active');
-                if (type === 'waiting') statusDot.classList.add('waiting');
-                if (type === 'idle') statusDot.classList.remove('active', 'waiting');
-            }
-        }
+        const dsIso = () => state.allDossiers.filter(d => d.isKetIso);
 
         function copyAllVisible() {
-            let lines = [];
-            state.allDossiers.forEach(dos => {
-                if (dos.element.style.display !== 'none') {
-                    lines.push(`${dos.loaiHoSo}\t${dos.maHoSoRutGon}\t${dos.nguoiNop}\t${dos.diaChi}`);
-                }
-            });
+            const lines = dsIso().map(dos => `${dos.loaiHoSo}\t${dos.maHoSoRutGon}\t${dos.nguoiNop}\t${dos.diaChi}`);
 
             if (lines.length === 0) {
                 writeLog("ℹ️ Không có hồ sơ nào đang hiển thị để copy.");
@@ -53,21 +38,12 @@ import { fallbackCopyTextToClipboard } from './utils.js';
             }).catch(err => writeLog("⚠️ Lỗi copy: " + err));
         }
 
+        // Chỉ đếm, KHÔNG ẩn/hiện dòng của bảng trang: ẩn rồi thì người dùng không có cách nào hiện lại ngoài F5.
         function applyFilters() {
-            let visibleCount = 0;
-            state.allDossiers.forEach(dos => {
-                let isMatch = true;
-
-                if (!dos.isKetIso) isMatch = false;
-
-                dos.element.style.display = isMatch ? '' : 'none';
-                if (isMatch) visibleCount++;
-            });
-
             const elTotal = document.getElementById('stat-m-total');
             const elVisible = document.getElementById('stat-m-visible');
             if (elTotal) elTotal.textContent = state.allDossiers.length;
-            if (elVisible) elVisible.textContent = visibleCount;
+            if (elVisible) elVisible.textContent = dsIso().length;
         }
 
         function scanTable() {
@@ -93,8 +69,6 @@ import { fallbackCopyTextToClipboard } from './utils.js';
 
             trs.forEach(tr => {
                 if (tr.querySelector('th')) return;
-
-                const isKetIso = tr.textContent.toLowerCase().includes('kết iso');
 
                 const col1 = tr.querySelector('.col-md-3:nth-child(1)');
                 const maHoSoEl = col1 ? col1.querySelector('b') : null;
@@ -130,29 +104,9 @@ import { fallbackCopyTextToClipboard } from './utils.js';
                     }
                 }
 
-                const col2 = tr.querySelector('.col-md-3:nth-child(2)');
-                let henTraStr = '';
-                let tiepNhanStr = '';
-                if (col2) {
-                    const badge = col2.querySelector('.badge-warning span, .badge-info span, .badge span');
-                    if (badge) henTraStr = badge.textContent.trim();
-
-                    const spanLabels = col2.querySelectorAll('span');
-                    for (let i = 0; i < spanLabels.length; i++) {
-                        if (spanLabels[i].textContent.includes('Tiếp nhận:')) {
-                            const nextDiv = spanLabels[i].parentElement.nextElementSibling;
-                            if (nextDiv) tiepNhanStr = nextDiv.textContent.trim();
-                            break;
-                        }
-                    }
-                }
-
                 const col3 = tr.querySelector('.col-md-3:nth-child(3)');
-                let buocXl = '';
-                if (col3) {
-                    const bElements = col3.querySelectorAll('b');
-                    if (bElements.length > 0) buocXl = bElements[0].textContent.trim();
-                }
+                const bBuoc = col3 ? col3.querySelector('b') : null;
+                const isKetIso = !!bBuoc && bBuoc.textContent.toLowerCase().includes('kết iso');
 
                 const col4 = tr.querySelector('.col-md-3:nth-child(4)');
                 let nguoiNop = '';
@@ -162,13 +116,14 @@ import { fallbackCopyTextToClipboard } from './utils.js';
                 }
 
                 if (maHoSoFull) {
-                    const dossier = { maHoSo: maHoSoFull, maHoSoRutGon, loaiHoSo, diaChi, tiepNhanStr, henTraStr, buocXl, nguoiNop, isKetIso, element: tr };
+                    const dossier = { maHoSo: maHoSoFull, maHoSoRutGon, loaiHoSo, diaChi, nguoiNop, isKetIso };
                     state.allDossiers.push(dossier);
-
                 }
             });
 
-            writeLog(`✅ Tìm thấy ${state.allDossiers.length} hồ sơ, ${state.allDossiers.filter(d => d.isKetIso).length} hồ sơ Kết ISO.`);
+            const iso = dsIso();
+            writeLog(`✅ Tìm thấy ${state.allDossiers.length} hồ sơ, ${iso.length} hồ sơ Kết ISO.`);
+            iso.forEach(d => writeLog(`  ▸ ${d.maHoSo}${d.nguoiNop ? ' · ' + d.nguoiNop : ''}`));
             applyFilters();
         }
 
@@ -211,8 +166,7 @@ import { fallbackCopyTextToClipboard } from './utils.js';
 
                 const btnCopyAll = document.getElementById('btn-m-copy-all');
                 if (btnCopyAll) btnCopyAll.onclick = copyAllVisible;
-            },
-            getTopState: function () { return state; }
+            }
         };
     })();
 
