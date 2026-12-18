@@ -1,5 +1,3 @@
-import { fallbackCopyTextToClipboard } from './utils.js';
-
     const AlertModule = (function () {
         const state = {
             allDossiers: []
@@ -9,34 +7,11 @@ import { fallbackCopyTextToClipboard } from './utils.js';
             const logContent = document.getElementById('vbdlis-m-logs');
             if (!logContent) return;
             const time = new Date().toLocaleTimeString();
-            logContent.innerHTML += `[${time}] ${msg}\n`;
+            logContent.textContent += `[${time}] ${msg}\n`;
             logContent.scrollTop = logContent.scrollHeight;
         }
 
         const dsIso = () => state.allDossiers.filter(d => d.isKetIso);
-
-        function copyAllVisible() {
-            const lines = dsIso().map(dos => `${dos.loaiHoSo}\t${dos.maHoSoRutGon}\t${dos.nguoiNop}\t${dos.diaChi}`);
-
-            if (lines.length === 0) {
-                writeLog("ℹ️ Không có hồ sơ nào đang hiển thị để copy.");
-                return;
-            }
-
-            const textToCopy = lines.join('\n');
-            fallbackCopyTextToClipboard(textToCopy).then(() => {
-                const btn = document.getElementById('btn-m-copy-all');
-                const oldHtml = btn.innerHTML;
-                btn.innerHTML = `<i class="fa fa-check"></i> ${lines.length}`;
-                btn.style.background = '#059669';
-                writeLog(`✅ Đã copy hàng loạt ${lines.length} hồ sơ.`);
-
-                setTimeout(() => {
-                    btn.innerHTML = oldHtml;
-                    btn.style.background = '#10b981';
-                }, 2500);
-            }).catch(err => writeLog("⚠️ Lỗi copy: " + err));
-        }
 
         // Chỉ đếm, KHÔNG ẩn/hiện dòng của bảng trang: ẩn rồi thì người dùng không có cách nào hiện lại ngoài F5.
         function applyFilters() {
@@ -49,16 +24,16 @@ import { fallbackCopyTextToClipboard } from './utils.js';
         function scanTable() {
             const btn = document.getElementById('btn-m-scan-now');
             if (btn) {
-                btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i>';
-                btn.style.background = '#64748b';
+                btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Đang quét...';
+                btn.disabled = true;
             }
 
             // Quét ngay lập tức dữ liệu hiện tại trên màn hình
             setTimeout(() => {
                 doScan();
                 if (btn) {
-                    btn.innerHTML = '<i class="fa fa-magic"></i>';
-                    btn.style.background = '#0ea5e9';
+                    btn.innerHTML = '<i class="fa fa-magic"></i> Quét hồ sơ Kết ISO';
+                    btn.disabled = false;
                 }
             }, 100);
         }
@@ -130,42 +105,6 @@ import { fallbackCopyTextToClipboard } from './utils.js';
         return {
             init: function () {
                 document.getElementById('btn-m-scan-now').onclick = scanTable;
-
-                const btnReload = document.getElementById('btn-m-reload-table');
-                if (btnReload) {
-                    btnReload.onclick = () => {
-                        let btn = document.getElementById('btnTraCuuHoSoTiepNhan') || document.getElementById('btnTraCuu');
-                        if (!btn) {
-                            const searchIcon = document.querySelector('a i.fa-search, button i.fa-search');
-                            if (searchIcon) btn = searchIcon.parentElement;
-                        }
-
-                        // Nếu vẫn không thấy, thử tìm trong các iframe (trường hợp VBDLIS dùng iframe)
-                        if (!btn) {
-                            for (let i = 0; i < window.frames.length; i++) {
-                                try {
-                                    let doc = window.frames[i].document;
-                                    btn = doc.getElementById('btnTraCuuHoSoTiepNhan') || doc.getElementById('btnTraCuu');
-                                    if (!btn) {
-                                        const icon = doc.querySelector('a i.fa-search, button i.fa-search');
-                                        if (icon) btn = icon.parentElement;
-                                    }
-                                    if (btn) break;
-                                } catch (e) { }
-                            }
-                        }
-
-                        if (btn) {
-                            writeLog("🔄 Đang yêu cầu tải lại dữ liệu...");
-                            btn.click();
-                        } else {
-                            writeLog("⚠️ Không tìm thấy nút tải lại trên trang (hoặc iframe)!");
-                        }
-                    };
-                }
-
-                const btnCopyAll = document.getElementById('btn-m-copy-all');
-                if (btnCopyAll) btnCopyAll.onclick = copyAllVisible;
             }
         };
     })();

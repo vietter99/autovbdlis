@@ -388,7 +388,6 @@
 
         .mplis-highlight-target { outline: 2px solid var(--mplis-good) !important; box-shadow: 0 0 0 4px rgba(34,197,94,0.15), 0 0 18px rgba(34,197,94,0.6) !important; border-radius: 4px !important; }
 
-        .mplis-filter-tab.active { background: rgba(99,102,241,0.28) !important; color: #fff !important; box-shadow: inset 0 0 0 1px rgba(99,102,241,0.4); }
         .mplis-excel-filter.active { background: rgba(99,102,241,0.28) !important; color: #fff !important; box-shadow: inset 0 0 0 1px rgba(99,102,241,0.4); }
 
         /* Input text, textarea, select trong panel — styled nhất quán */
@@ -3193,30 +3192,11 @@
       const logContent = document.getElementById("vbdlis-m-logs");
       if (!logContent) return;
       const time = (/* @__PURE__ */ new Date()).toLocaleTimeString();
-      logContent.innerHTML += `[${time}] ${msg}
+      logContent.textContent += `[${time}] ${msg}
 `;
       logContent.scrollTop = logContent.scrollHeight;
     }
     const dsIso = () => state.allDossiers.filter((d) => d.isKetIso);
-    function copyAllVisible() {
-      const lines = dsIso().map((dos) => `${dos.loaiHoSo}	${dos.maHoSoRutGon}	${dos.nguoiNop}	${dos.diaChi}`);
-      if (lines.length === 0) {
-        writeLog("ℹ️ Không có hồ sơ nào đang hiển thị để copy.");
-        return;
-      }
-      const textToCopy = lines.join("\n");
-      fallbackCopyTextToClipboard(textToCopy).then(() => {
-        const btn = document.getElementById("btn-m-copy-all");
-        const oldHtml = btn.innerHTML;
-        btn.innerHTML = `<i class="fa fa-check"></i> ${lines.length}`;
-        btn.style.background = "#059669";
-        writeLog(`✅ Đã copy hàng loạt ${lines.length} hồ sơ.`);
-        setTimeout(() => {
-          btn.innerHTML = oldHtml;
-          btn.style.background = "#10b981";
-        }, 2500);
-      }).catch((err) => writeLog("⚠️ Lỗi copy: " + err));
-    }
     function applyFilters() {
       const elTotal = document.getElementById("stat-m-total");
       const elVisible = document.getElementById("stat-m-visible");
@@ -3226,14 +3206,14 @@
     function scanTable() {
       const btn = document.getElementById("btn-m-scan-now");
       if (btn) {
-        btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i>';
-        btn.style.background = "#64748b";
+        btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Đang quét...';
+        btn.disabled = true;
       }
       setTimeout(() => {
         doScan();
         if (btn) {
-          btn.innerHTML = '<i class="fa fa-magic"></i>';
-          btn.style.background = "#0ea5e9";
+          btn.innerHTML = '<i class="fa fa-magic"></i> Quét hồ sơ Kết ISO';
+          btn.disabled = false;
         }
       }, 100);
     }
@@ -3294,38 +3274,6 @@
     return {
       init: function() {
         document.getElementById("btn-m-scan-now").onclick = scanTable;
-        const btnReload = document.getElementById("btn-m-reload-table");
-        if (btnReload) {
-          btnReload.onclick = () => {
-            let btn = document.getElementById("btnTraCuuHoSoTiepNhan") || document.getElementById("btnTraCuu");
-            if (!btn) {
-              const searchIcon = document.querySelector("a i.fa-search, button i.fa-search");
-              if (searchIcon) btn = searchIcon.parentElement;
-            }
-            if (!btn) {
-              for (let i = 0; i < window.frames.length; i++) {
-                try {
-                  let doc = window.frames[i].document;
-                  btn = doc.getElementById("btnTraCuuHoSoTiepNhan") || doc.getElementById("btnTraCuu");
-                  if (!btn) {
-                    const icon = doc.querySelector("a i.fa-search, button i.fa-search");
-                    if (icon) btn = icon.parentElement;
-                  }
-                  if (btn) break;
-                } catch (e) {
-                }
-              }
-            }
-            if (btn) {
-              writeLog("🔄 Đang yêu cầu tải lại dữ liệu...");
-              btn.click();
-            } else {
-              writeLog("⚠️ Không tìm thấy nút tải lại trên trang (hoặc iframe)!");
-            }
-          };
-        }
-        const btnCopyAll = document.getElementById("btn-m-copy-all");
-        if (btnCopyAll) btnCopyAll.onclick = copyAllVisible;
       }
     };
   }();
@@ -4722,22 +4670,15 @@
 
                     <!-- TAB 2: ALERT -->
                     <div class="mplis-panel-body" id="tab-alert">
-                        <div style="display:flex; justify-content:space-between; margin-bottom: 12px; font-size: 12px; color: var(--mplis-text-dim);">
-                            <div>Danh sách hồ sơ Kết ISO trên màn hình</div>
-                            <div style="display:flex; align-items:center; gap:5px;">Hiển thị: <span id="stat-m-visible" style="color:var(--mplis-good); font-weight:bold; font-size:12px;">0</span> / <span id="stat-m-total" style="color:var(--mplis-accent-2); font-weight:bold; font-size:12px;">0</span></div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 10px; font-size: 12px; color: var(--mplis-text-dim);">
+                            <span class="mplis-section-label" style="margin:0;">Hồ sơ Kết ISO trên màn hình</span>
+                            <div style="display:flex; align-items:center; gap:5px;">Kết ISO: <span id="stat-m-visible" style="color:var(--mplis-good); font-weight:bold; font-size:13px;">0</span> / <span id="stat-m-total" style="color:var(--mplis-accent-2); font-weight:bold; font-size:13px;">0</span></div>
                         </div>
 
-                        <div style="display:flex; gap: 8px; margin-bottom: 12px;">
-                            <button class="mplis-btn-primary" id="btn-m-reload-table" style="flex:1; padding:10px; background:linear-gradient(135deg,#8b5cf6,#7c3aed);" title="Tải lại bảng dữ liệu"><i class="fa fa-refresh"></i></button>
-                            <button class="mplis-btn-primary" id="btn-m-scan-now" style="flex:1; padding:10px;" title="Quét hồ sơ Kết ISO trên màn hình"><i class="fa fa-magic"></i></button>
-                            <button class="mplis-btn-primary" id="btn-m-copy-all" style="flex:1; padding:10px; background:linear-gradient(135deg,#10b981,#059669);" title="Copy danh sách hồ sơ đang lọc"><i class="fa fa-copy"></i></button>
-                        </div>
+                        <button class="mplis-btn-primary" id="btn-m-scan-now" style="margin-bottom: 10px;" title="Quét hồ sơ Kết ISO trên màn hình"><i class="fa fa-magic"></i> Quét hồ sơ Kết ISO</button>
 
                         <div class="mplis-status-bar" style="margin-top:0;">
-                            <div class="mplis-status-row">
-                                <div class="mplis-status-lbl"><span class="mplis-status-dot" id="stat-m-status-dot"></span><span id="stat-m-status">Chờ lệnh quét</span></div>
-                            </div>
-                            <div class="mplis-log" id="vbdlis-m-logs" style="height: 80px; overflow-y: auto; white-space: pre-wrap;">Sẵn sàng</div>
+                            <div class="mplis-log" id="vbdlis-m-logs" style="height: 140px; overflow-y: auto; white-space: pre-wrap;">Sẵn sàng</div>
                         </div>
                     </div>
 

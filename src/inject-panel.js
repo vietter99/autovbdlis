@@ -295,22 +295,15 @@ import { getLogJson, clearLog, getLogCount, isLogEnabled, setLogEnabled } from '
 
                     <!-- TAB 2: ALERT -->
                     <div class="mplis-panel-body" id="tab-alert">
-                        <div style="display:flex; justify-content:space-between; margin-bottom: 12px; font-size: 12px; color: var(--mplis-text-dim);">
-                            <div>Danh sách hồ sơ Kết ISO trên màn hình</div>
-                            <div style="display:flex; align-items:center; gap:5px;">Hiển thị: <span id="stat-m-visible" style="color:var(--mplis-good); font-weight:bold; font-size:12px;">0</span> / <span id="stat-m-total" style="color:var(--mplis-accent-2); font-weight:bold; font-size:12px;">0</span></div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 10px; font-size: 12px; color: var(--mplis-text-dim);">
+                            <span class="mplis-section-label" style="margin:0;">Hồ sơ Kết ISO trên màn hình</span>
+                            <div style="display:flex; align-items:center; gap:5px;">Kết ISO: <span id="stat-m-visible" style="color:var(--mplis-good); font-weight:bold; font-size:13px;">0</span> / <span id="stat-m-total" style="color:var(--mplis-accent-2); font-weight:bold; font-size:13px;">0</span></div>
                         </div>
 
-                        <div style="display:flex; gap: 8px; margin-bottom: 12px;">
-                            <button class="mplis-btn-primary" id="btn-m-reload-table" style="flex:1; padding:10px; background:linear-gradient(135deg,#8b5cf6,#7c3aed);" title="Tải lại bảng dữ liệu"><i class="fa fa-refresh"></i></button>
-                            <button class="mplis-btn-primary" id="btn-m-scan-now" style="flex:1; padding:10px;" title="Quét hồ sơ Kết ISO trên màn hình"><i class="fa fa-magic"></i></button>
-                            <button class="mplis-btn-primary" id="btn-m-copy-all" style="flex:1; padding:10px; background:linear-gradient(135deg,#10b981,#059669);" title="Copy danh sách hồ sơ đang lọc"><i class="fa fa-copy"></i></button>
-                        </div>
+                        <button class="mplis-btn-primary" id="btn-m-scan-now" style="margin-bottom: 10px;" title="Quét hồ sơ Kết ISO trên màn hình"><i class="fa fa-magic"></i> Quét hồ sơ Kết ISO</button>
 
                         <div class="mplis-status-bar" style="margin-top:0;">
-                            <div class="mplis-status-row">
-                                <div class="mplis-status-lbl"><span class="mplis-status-dot" id="stat-m-status-dot"></span><span id="stat-m-status">Chờ lệnh quét</span></div>
-                            </div>
-                            <div class="mplis-log" id="vbdlis-m-logs" style="height: 80px; overflow-y: auto; white-space: pre-wrap;">Sẵn sàng</div>
+                            <div class="mplis-log" id="vbdlis-m-logs" style="height: 140px; overflow-y: auto; white-space: pre-wrap;">Sẵn sàng</div>
                         </div>
                     </div>
 
